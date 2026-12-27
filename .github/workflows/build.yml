@@ -1,0 +1,60 @@
+name: Compilar Drowzy Anti-Harsh
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows x64 (VST3 + Standalone)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configurar
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Compilar
+        id: compilar
+        run: cmake --build build --config Release --parallel
+
+      - name: Pruebas del motor y del plugin
+        run: ctest --test-dir build -C Release --output-on-failure --verbose
+
+      - name: Validar el VST3 con pluginval
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval -Force
+          $plugin = Join-Path $PWD 'build/DrowzyAntiHarsh_artefacts/Release/VST3/Drowzy Anti-Harsh.vst3'
+          $p = Start-Process -FilePath ./pluginval/pluginval.exe -ArgumentList "--strictness-level 8 --output-dir pluginval-logs --validate `"$plugin`"" -Wait -PassThru -NoNewWindow
+          exit $p.ExitCode
+
+      - name: Preparar avisos de licencias
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        run: cmake -E copy NOTICE.md third_party/pffft/LICENSE.txt Assets/OFL-Rajdhani.txt build/DrowzyAntiHarsh_artefacts/Release
+
+      - name: Subir el plugin
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: Drowzy-Anti-Harsh-Windows-x64
+          path: |
+            build/DrowzyAntiHarsh_artefacts/Release/VST3/
+            build/DrowzyAntiHarsh_artefacts/Release/Standalone/
+            build/DrowzyAntiHarsh_artefacts/Release/*.md
+            build/DrowzyAntiHarsh_artefacts/Release/*.txt
+          if-no-files-found: error
+
+      - name: Subir informes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: informes
+          path: |
+            build/captura-interfaz.png
+            pluginval-logs/
+          if-no-files-found: ignore
